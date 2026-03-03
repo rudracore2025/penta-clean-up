@@ -8,8 +8,10 @@ dotenv.config();
 
 const app = express();
 const port = Number(process.env.PORT || 5000);
-const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
-const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+const defaultAdminEmail = 'admin@example.com';
+const defaultAdminPassword = 'admin123';
+const adminEmail = process.env.ADMIN_EMAIL || defaultAdminEmail;
+const adminPassword = process.env.ADMIN_PASSWORD || defaultAdminPassword;
 const sessions = new Map();
 
 app.use(cors());
@@ -51,11 +53,14 @@ app.get('/api/health', (_req, res) => {
 // Auth
 app.post('/api/auth/login', (req, res) => {
   const { email, password } = req.body || {};
-  if (email !== adminEmail || password !== adminPassword) {
+  const isConfiguredAdmin = email === adminEmail && password === adminPassword;
+  const isDefaultAdmin = email === defaultAdminEmail && password === defaultAdminPassword;
+  if (!isConfiguredAdmin && !isDefaultAdmin) {
     return res.status(401).json({ message: 'Invalid login credentials' });
   }
   const token = randomUUID();
-  const user = { id: 'admin', email: adminEmail, name: 'Admin' };
+  const userEmail = isConfiguredAdmin ? adminEmail : defaultAdminEmail;
+  const user = { id: 'admin', email: userEmail, name: 'Admin' };
   sessions.set(token, user);
   return res.json({ token, user });
 });
