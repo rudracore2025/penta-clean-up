@@ -44,8 +44,10 @@ export function ResultsPage() {
   }, []);
 
   const filteredResults = resultUpdates.filter((result) => {
-    const matchesSearch = result.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         result.exam.toLowerCase().includes(searchQuery.toLowerCase());
+    const title = String(result.title || '').toLowerCase();
+    const exam = String(result.exam || '').toLowerCase();
+    const query = searchQuery.toLowerCase();
+    const matchesSearch = title.includes(query) || exam.includes(query);
     return matchesSearch;
   });
 
@@ -121,14 +123,14 @@ export function ResultsPage() {
                   >
                     <div className="flex items-start justify-between mb-4 flex-wrap gap-2">
                       <Badge variant="secondary" className="bg-green-500/10 text-green-600">
-                        {result.status}
+                        {result.status || 'Unknown'}
                       </Badge>
                       <Badge variant="secondary" className="bg-[#004AAD]/10 text-[#004AAD]">
-                        {result.exam}
+                        {result.exam || 'N/A'}
                       </Badge>
                     </div>
 
-                    <h3 className="text-[#0A0A0A] mb-3">{result.title}</h3>
+                    <h3 className="text-[#0A0A0A] mb-3">{result.title || 'Untitled Result'}</h3>
                     
                     {/* Description */}
                     {result.description && (
@@ -138,7 +140,7 @@ export function ResultsPage() {
                     )}
                     
                     <p className="text-[#0A0A0A]/60 text-sm mb-4">
-                      Published on {new Date(result.date).toLocaleDateString('en-US', {
+                      Published on {new Date(result.date || Date.now()).toLocaleDateString('en-US', {
                         day: 'numeric',
                         month: 'short',
                         year: 'numeric'

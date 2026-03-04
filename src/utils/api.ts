@@ -1,4 +1,13 @@
-import { request } from './backend';
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  updateDoc,
+} from 'firebase/firestore';
+import { firestore } from './firebase';
 
 export interface Post {
   id: string;
@@ -106,12 +115,104 @@ export interface YouTubeVideo {
   views: number;
 }
 
+function normalizeDoc(collectionName: string, raw: Record<string, any>): Record<string, any> {
+  const nowIso = new Date().toISOString();
+  const data = { ...raw };
+
+  switch (collectionName) {
+    case 'posts':
+      data.title = data.title || '';
+      data.content = data.content || '';
+      data.category = data.category || 'Exam Update';
+      data.status = data.status || 'draft';
+      data.tags = Array.isArray(data.tags) ? data.tags : [];
+      data.attachments = Array.isArray(data.attachments) ? data.attachments : [];
+      data.exam_dates = Array.isArray(data.exam_dates) ? data.exam_dates : [];
+      data.youtube_links = Array.isArray(data.youtube_links) ? data.youtube_links : [];
+      data.views = Number(data.views || 0);
+      data.date = data.date || nowIso;
+      break;
+    case 'results':
+      data.title = data.title || '';
+      data.exam_type = data.exam_type || '';
+      data.semester = data.semester || '';
+      data.exam = data.exam || `${data.exam_type} ${data.semester}`.trim();
+      data.status = data.status || 'Pending';
+      data.date = data.date || nowIso;
+      data.views = Number(data.views || 0);
+      data.link = data.link || '';
+      data.pdfLink = data.pdfLink || data.link || '';
+      break;
+    case 'notes':
+      data.title = data.title || '';
+      data.subject = data.subject || '';
+      data.topic = data.topic || '';
+      data.file_type = data.file_type || '';
+      data.file_size = Number(data.file_size || 0);
+      data.downloads = Number(data.downloads || 0);
+      data.uploadDate = data.uploadDate || data.upload_date || nowIso;
+      data.fileSize = data.fileSize || formatFileSize(data.file_size);
+      break;
+    case 'jobs':
+    case 'internships':
+      data.title = data.title || '';
+      data.company = data.company || '';
+      data.location = data.location || '';
+      data.status = data.status || 'Active';
+      data.posted_date = data.posted_date || nowIso;
+      data.apply_link = data.apply_link || '';
+      break;
+    case 'questions':
+      data.title = data.title || '';
+      data.subject = data.subject || '';
+      data.topic = data.topic || '';
+      data.content = data.content || '';
+      data.difficulty = data.difficulty || 'Medium';
+      data.views = Number(data.views || 0);
+      data.created_at = data.created_at || nowIso;
+      break;
+    case 'youtube_videos':
+      data.title = data.title || '';
+      data.category = data.category || '';
+      data.video_link = data.video_link || '';
+      data.uploadedDate = data.uploadedDate || nowIso;
+      data.views = Number(data.views || 0);
+      break;
+    case 'contact_messages':
+      data.name = data.name || '';
+      data.email = data.email || '';
+      data.message = data.message || '';
+      data.status = data.status || 'unread';
+      data.date = data.date || nowIso;
+      break;
+    default:
+      break;
+  }
+
+  return data;
+}
+
+function mapDocs<T>(collectionName: string, docsData: any[]): T[] {
+  return docsData
+    .map((d) => normalizeDoc(collectionName, { id: d.id, ...d.data() }))
+    .filter(Boolean) as T[];
+}
+
+function sortByDateDesc<T extends Record<string, any>>(items: T[], key: string): T[] {
+  return items.sort((a, b) => {
+    const aTime = new Date(a[key] || 0).getTime();
+    const bTime = new Date(b[key] || 0).getTime();
+    return bTime - aTime;
+  });
+}
+
 export const postsApi = {
   getAll: async (category?: string): Promise<Post[]> => {
-    const params = new URLSearchParams({ status: 'published' });
-    if (category) params.set('category', category);
     try {
-      return await request<Post[]>(`/posts?${params.toString()}`);
+      const snapshot = await getDocs(collection(firestore, 'posts'));
+      let posts = mapDocs<Post>('posts', snapshot.docs).filter((p) => p.status === 'published');
+      if (category) posts = posts.filter((p) => p.category === category);
+      return sortByDateDesc(posts, 'date');
     } catch (error) {
       console.error('Failed to fetch posts:', error);
       return [];
@@ -120,9 +221,13 @@ export const postsApi = {
 
   getById: async (id: string): Promise<Post | null> => {
     try {
-      const post = await request<Post>(`/posts/${id}`);
+      const postRef = doc(firestore, 'posts', id);
+      const postSnap = await getDoc(postRef);
+      if (!postSnap.exists()) return null;
+      const post = { id: postSnap.id, ...postSnap.data() } as Post;
+      if (post.status !== 'published') return null;
       try {
-        await request<void>(`/posts/${id}/views`, { method: 'PATCH' });
+        await updateDoc(postRef, { views: increment(1) });
       } catch {
         // non-blocking
       }
@@ -136,24 +241,29 @@ export const postsApi = {
 
 export const resultsApi = {
   getAll: async (examFilter?: string): Promise<Result[]> => {
-    const params = new URLSearchParams();
-    if (examFilter && examFilter !== 'All') {
-      const parts = examFilter.split(' ');
-      if (parts.length >= 2) {
-        params.set('exam_type', parts[0]);
-        const semester = parts.slice(1).join(' ');
-        if (semester) params.set('semester', semester);
-      }
-    }
-
     try {
-      const qs = params.toString();
-      const data = await request<any[]>(`/results${qs ? `?${qs}` : ''}`);
-      return data.map((result) => ({
+      const snapshot = await getDocs(collection(firestore, 'results'));
+      let data = mapDocs<any>('results', snapshot.docs);
+
+      if (examFilter && examFilter !== 'All') {
+        const parts = examFilter.split(' ');
+        if (parts.length >= 2) {
+          const examType = parts[0];
+          const semester = parts.slice(1).join(' ');
+          data = data.filter((r) => {
+            const typeOk = r.exam_type === examType;
+            const semOk = semester ? String(r.semester || '').includes(semester) : true;
+            return typeOk && semOk;
+          });
+        }
+      }
+
+      const mapped = data.map((result) => ({
         ...result,
         exam: `${result.exam_type} ${result.semester}`,
         pdfLink: result.link,
       }));
+      return sortByDateDesc(mapped, 'date');
     } catch (error) {
       console.error('Failed to fetch results:', error);
       return [];
@@ -163,19 +273,19 @@ export const resultsApi = {
 
 export const notesApi = {
   getAll: async (semesterFilter?: string): Promise<Note[]> => {
-    const params = new URLSearchParams();
-    if (semesterFilter && semesterFilter !== 'All') {
-      params.set('semester', semesterFilter);
-    }
-
     try {
-      const qs = params.toString();
-      const data = await request<any[]>(`/notes${qs ? `?${qs}` : ''}`);
-      return data.map((note) => ({
+      const snapshot = await getDocs(collection(firestore, 'notes'));
+      let data = mapDocs<any>('notes', snapshot.docs);
+
+      if (semesterFilter && semesterFilter !== 'All') {
+        data = data.filter((note) => String(note.subject || '').includes(semesterFilter));
+      }
+
+      return sortByDateDesc(data, 'uploadDate').map((note) => ({
         ...note,
         units: note.topic,
         semester: note.subject,
-        fileSize: formatFileSize(note.file_size),
+        fileSize: formatFileSize(Number(note.file_size || 0)),
         uploadDate: formatDate(note.uploadDate || note.upload_date),
       }));
     } catch (error) {
@@ -188,15 +298,18 @@ export const notesApi = {
 export const jobsApi = {
   getJobs: async (): Promise<Job[]> => {
     try {
-      const data = await request<any[]>('/jobs?status=Active');
-      return data.map((job) => ({
-        ...job,
-        type: 'job' as const,
-        position: job.title,
-        applyLink: job.apply_link,
-        postedTime: formatTimeAgo(job.posted_date),
-        trending: false,
-      }));
+      const snapshot = await getDocs(collection(firestore, 'jobs'));
+      const data = mapDocs<any>('jobs', snapshot.docs)
+        .filter((job) => job.status === 'Active')
+        .map((job) => ({
+          ...job,
+          type: 'job' as const,
+          position: job.title,
+          applyLink: job.apply_link,
+          postedTime: formatTimeAgo(job.posted_date),
+          trending: false,
+        }));
+      return sortByDateDesc(data, 'posted_date');
     } catch (error) {
       console.error('Failed to fetch jobs:', error);
       return [];
@@ -205,15 +318,18 @@ export const jobsApi = {
 
   getInternships: async (): Promise<Job[]> => {
     try {
-      const data = await request<any[]>('/internships?status=Active');
-      return data.map((internship) => ({
-        ...internship,
-        type: 'internship' as const,
-        position: internship.title,
-        applyLink: internship.apply_link,
-        postedTime: formatTimeAgo(internship.posted_date),
-        trending: false,
-      }));
+      const snapshot = await getDocs(collection(firestore, 'internships'));
+      const data = mapDocs<any>('internships', snapshot.docs)
+        .filter((internship) => internship.status === 'Active')
+        .map((internship) => ({
+          ...internship,
+          type: 'internship' as const,
+          position: internship.title,
+          applyLink: internship.apply_link,
+          postedTime: formatTimeAgo(internship.posted_date),
+          trending: false,
+        }));
+      return sortByDateDesc(data, 'posted_date');
     } catch (error) {
       console.error('Failed to fetch internships:', error);
       return [];
@@ -223,13 +339,12 @@ export const jobsApi = {
 
 export const questionsApi = {
   getAll: async (subject?: string, difficulty?: string): Promise<Question[]> => {
-    const params = new URLSearchParams();
-    if (subject && subject !== 'All') params.set('subject', subject);
-    if (difficulty && difficulty !== 'All') params.set('difficulty', difficulty);
-
     try {
-      const qs = params.toString();
-      return await request<Question[]>(`/questions${qs ? `?${qs}` : ''}`);
+      const snapshot = await getDocs(collection(firestore, 'questions'));
+      let data = mapDocs<Question>('questions', snapshot.docs);
+      if (subject && subject !== 'All') data = data.filter((q) => q.subject === subject);
+      if (difficulty && difficulty !== 'All') data = data.filter((q) => q.difficulty === difficulty);
+      return sortByDateDesc(data, 'created_at');
     } catch (error) {
       console.error('Failed to fetch questions:', error);
       return [];
@@ -238,13 +353,15 @@ export const questionsApi = {
 
   getById: async (id: string): Promise<Question | null> => {
     try {
-      const question = await request<Question>(`/questions/${id}`);
+      const questionRef = doc(firestore, 'questions', id);
+      const snap = await getDoc(questionRef);
+      if (!snap.exists()) return null;
       try {
-        await request<void>(`/questions/${id}/views`, { method: 'PATCH' });
+        await updateDoc(questionRef, { views: increment(1) });
       } catch {
         // non-blocking
       }
-      return question;
+      return { id: snap.id, ...snap.data() } as Question;
     } catch (error) {
       console.error('Failed to fetch question:', error);
       return null;
@@ -254,12 +371,11 @@ export const questionsApi = {
 
 export const youtubeApi = {
   getAll: async (category?: string): Promise<YouTubeVideo[]> => {
-    const params = new URLSearchParams();
-    if (category && category !== 'All') params.set('category', category);
-
     try {
-      const qs = params.toString();
-      return await request<YouTubeVideo[]>(`/youtube-videos${qs ? `?${qs}` : ''}`);
+      const snapshot = await getDocs(collection(firestore, 'youtube_videos'));
+      let data = mapDocs<YouTubeVideo>('youtube_videos', snapshot.docs);
+      if (category && category !== 'All') data = data.filter((v) => v.category === category);
+      return sortByDateDesc(data, 'uploadedDate');
     } catch (error) {
       console.error('Failed to fetch videos:', error);
       return [];
@@ -269,20 +385,36 @@ export const youtubeApi = {
 
 export const contactApi = {
   send: async (message: ContactMessage): Promise<void> => {
-    await request<void>('/contact-messages', {
-      method: 'POST',
-      body: {
-        ...message,
-        status: 'unread',
-        date: new Date().toISOString(),
-      },
+    await addDoc(collection(firestore, 'contact_messages'), {
+      ...message,
+      status: 'unread',
+      date: new Date().toISOString(),
     });
   },
 };
 
 export const analyticsApi = {
   get: async (): Promise<any> => {
-    return request<any>('/analytics');
+    const [postsSnap, resultsSnap, notesSnap] = await Promise.all([
+      getDocs(collection(firestore, 'posts')),
+      getDocs(collection(firestore, 'results')),
+      getDocs(collection(firestore, 'notes')),
+    ]);
+
+    const posts = mapDocs<any>('posts', postsSnap.docs);
+    const results = mapDocs<any>('results', resultsSnap.docs);
+    const notes = mapDocs<any>('notes', notesSnap.docs);
+
+    const totalViews = [...posts, ...results].reduce((sum, item) => sum + Number(item.views || 0), 0);
+    const totalDownloads = notes.reduce((sum, note) => sum + Number(note.downloads || 0), 0);
+
+    return {
+      totalViews,
+      totalDownloads,
+      totalPosts: posts.length,
+      totalResults: results.length,
+      totalNotes: notes.length,
+    };
   },
 };
 

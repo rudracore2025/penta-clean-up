@@ -1,13 +1,15 @@
 import { Badge } from '../../ui/badge';
 
 interface StatusBadgeProps {
-  status: string;
+  status?: string | null;
   variant?: 'default' | 'success' | 'warning' | 'error' | 'info';
 }
 
 export function StatusBadge({ status, variant }: StatusBadgeProps) {
+  const normalizedStatus = String(status || 'unknown').toLowerCase();
+
   const getVariantClass = () => {
-    switch (variant || status.toLowerCase()) {
+    switch (variant || normalizedStatus) {
       case 'published':
       case 'success':
       case 'active':
@@ -31,7 +33,7 @@ export function StatusBadge({ status, variant }: StatusBadgeProps) {
 
   return (
     <Badge variant="secondary" className={`${getVariantClass()} text-xs`}>
-      {status}
+      {status || 'Unknown'}
     </Badge>
   );
 }

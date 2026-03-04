@@ -1,4 +1,10 @@
-import { clearAuthToken, getAuthToken, request, setAuthToken } from './backend';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  User,
+} from 'firebase/auth';
+import { firebaseAuth } from './firebase';
 
 export interface AuthUser {
   id: string;
@@ -6,24 +12,22 @@ export interface AuthUser {
   name?: string;
 }
 
-interface LoginResponse {
-  token: string;
-  user: AuthUser;
+function mapUser(user: User): AuthUser {
+  return {
+    id: user.uid,
+    email: user.email || '',
+    name: user.displayName || undefined,
+  };
 }
 
 export const auth = {
   signIn: async (email: string, password: string): Promise<{ user: AuthUser; token: string } | null> => {
     try {
-      const data = await request<LoginResponse>('/auth/login', {
-        method: 'POST',
-        body: { email, password },
-        token: null,
-      });
-
-      setAuthToken(data.token);
+      const credential = await signInWithEmailAndPassword(firebaseAuth, email, password);
+      const token = await credential.user.getIdToken();
       return {
-        user: data.user,
-        token: data.token,
+        user: mapUser(credential.user),
+        token,
       };
     } catch (error) {
       console.error('Sign in failed:', error);
@@ -32,25 +36,19 @@ export const auth = {
   },
 
   signOut: async (): Promise<void> => {
-    try {
-      await request<void>('/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore network/logout failures and clear token locally
-    } finally {
-      clearAuthToken();
-    }
+    await firebaseSignOut(firebaseAuth);
   },
 
   getSession: async (): Promise<AuthUser | null> => {
-    try {
-      const token = getAuthToken();
-      if (!token) return null;
-      return await request<AuthUser>('/auth/session');
-    } catch (error) {
-      console.error('Get session error:', error);
-      clearAuthToken();
-      return null;
-    }
+    const existingUser = firebaseAuth.currentUser;
+    if (existingUser) return mapUser(existingUser);
+
+    return new Promise<AuthUser | null>((resolve) => {
+      const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
+        unsubscribe();
+        resolve(user ? mapUser(user) : null);
+      });
+    });
   },
 
   isAuthenticated: async (): Promise<boolean> => {

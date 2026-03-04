@@ -84,8 +84,8 @@ export function NotesPage() {
     setSelectedYear(year);
   };
 
-  const getFileIcon = (fileType: string) => {
-    const type = fileType.toUpperCase();
+  const getFileIcon = (fileType?: string | null) => {
+    const type = String(fileType || '').toUpperCase();
     if (type === 'PDF') return <FileText className="w-16 h-16 text-white/80" />;
     if (type === 'DOC' || type === 'DOCX') return <FileSpreadsheet className="w-16 h-16 text-white/80" />;
     if (type === 'PPT' || type === 'PPTX') return <FileSpreadsheet className="w-16 h-16 text-white/80" />;
@@ -333,13 +333,13 @@ export function NotesPage() {
 
                     <div className="flex items-center justify-between text-sm">
                       <Badge variant="secondary" className="bg-[#004AAD]/10 text-[#004AAD] text-xs">
-                        {note.file_type}
+                        {note.file_type || 'N/A'}
                       </Badge>
-                      <span className="text-[#0A0A0A]/40 text-xs">{note.fileSize}</span>
+                      <span className="text-[#0A0A0A]/40 text-xs">{note.fileSize || 'Unknown size'}</span>
                     </div>
 
                     <div className="text-[#0A0A0A]/40 text-xs">
-                      {note.downloads.toLocaleString()} downloads • {note.uploadDate}
+                      {Number(note.downloads || 0).toLocaleString()} downloads | {note.uploadDate || 'Unknown date'}
                     </div>
 
                     <div className="text-[#004AAD] text-sm flex items-center gap-1">

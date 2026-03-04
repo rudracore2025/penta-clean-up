@@ -14,8 +14,8 @@ interface NoteModalProps {
 export function NoteModal({ isOpen, onClose, note }: NoteModalProps) {
   if (!note) return null;
 
-  const getFileIcon = (fileType: string) => {
-    const type = fileType.toUpperCase();
+  const getFileIcon = (fileType?: string | null) => {
+    const type = String(fileType || '').toUpperCase();
     if (type === 'PDF') return <FileText className="w-12 h-12 sm:w-16 sm:h-16 text-white/80" />;
     if (type === 'DOC' || type === 'DOCX') return <FileSpreadsheet className="w-12 h-12 sm:w-16 sm:h-16 text-white/80" />;
     if (type === 'PPT' || type === 'PPTX') return <FileSpreadsheet className="w-12 h-12 sm:w-16 sm:h-16 text-white/80" />;
@@ -45,7 +45,7 @@ export function NoteModal({ isOpen, onClose, note }: NoteModalProps) {
     }
   };
 
-  const fileType = getFileTypeFromUrl(note.file_url);
+  const fileType = getFileTypeFromUrl(note.file_url || '');
   const isYouTubeOrVideo = fileType === 'youtube' || fileType === 'video';
 
   return (
@@ -76,14 +76,14 @@ export function NoteModal({ isOpen, onClose, note }: NoteModalProps) {
             {/* Meta */}
             <div className="flex items-center gap-2 flex-wrap">
               <Badge className="bg-[#004AAD] text-white text-xs">
-                {note.file_type}
+                {note.file_type || 'N/A'}
               </Badge>
               <div className="flex items-center gap-1 text-xs sm:text-sm text-[#0A0A0A]/60">
                 <Download className="w-3 h-3 sm:w-4 sm:h-4" />
-                {note.downloads.toLocaleString()} downloads
+                {Number(note.downloads || 0).toLocaleString()} downloads
               </div>
               <div className="flex items-center gap-1 text-xs sm:text-sm text-[#0A0A0A]/60 ml-auto">
-                {note.fileSize}
+                {note.fileSize || 'Unknown size'}
               </div>
             </div>
 
@@ -101,11 +101,11 @@ export function NoteModal({ isOpen, onClose, note }: NoteModalProps) {
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-xs text-[#0A0A0A]/60">File Type</span>
-                  <span className="text-sm sm:text-base text-[#0A0A0A]">{note.file_type}</span>
+                  <span className="text-sm sm:text-base text-[#0A0A0A]">{note.file_type || 'N/A'}</span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-xs text-[#0A0A0A]/60">Upload Date</span>
-                  <span className="text-sm sm:text-base text-[#0A0A0A]">{note.uploadDate}</span>
+                  <span className="text-sm sm:text-base text-[#0A0A0A]">{note.uploadDate || 'Unknown date'}</span>
                 </div>
               </div>
             </div>
